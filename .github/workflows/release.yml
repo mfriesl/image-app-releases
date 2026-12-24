@@ -5,6 +5,12 @@
 name: Release
 on:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Which GitHub Mac to build on (the Intel ones help when Apple Silicon ones are all busy)
+        type: choice
+        options: [macos-latest, macos-15-intel]
+        default: macos-latest
 permissions:
   contents: read
 concurrency: release
@@ -37,7 +43,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: macos-latest, target: --mac }
+          - { os: "${{ inputs.mac }}", target: --mac }
           - { os: windows-latest, target: --win }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -64,7 +70,8 @@ jobs:
         run: |
           node test/updater.test.mjs
           for d in mac-arm64 mac; do codesign --verify --deep --strict "desktop/dist/$d/Image App.app"; done
-          node test/app.test.mjs "desktop/dist/mac-arm64/Image App.app/Contents/MacOS/Image App"
+          if [ "$(uname -m)" = arm64 ]; then dir=mac-arm64; else dir=mac; fi
+          node test/app.test.mjs "desktop/dist/$dir/Image App.app/Contents/MacOS/Image App"
       - name: Install and test the Windows app
         if: runner.os == 'Windows'
         shell: pwsh
