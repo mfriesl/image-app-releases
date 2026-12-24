@@ -9,7 +9,31 @@ permissions:
   contents: read
 concurrency: release
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mfriesl/image-app
+          ref: main
+          token: ${{ secrets.IMAGE_APP_SOURCE_TOKEN }}
+          persist-credentials: false
+      - id: version
+        name: Is this version already published?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v="$(jq -er .version desktop/package.json)"
+          tags="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')"
+          if grep -qxF "v$v" <<< "$tags"; then new=false; else new=true; fi
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+          echo "Version $v, new: $new" >> "$GITHUB_STEP_SUMMARY"
   build:
+    needs: check
+    if: needs.check.outputs.new == 'true'
     strategy:
       matrix:
         include:
