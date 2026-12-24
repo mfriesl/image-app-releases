@@ -1,0 +1,72 @@
+# Builds Image App from the private mfriesl/image-app repository, tests it on a Mac and a Windows PC,
+# and publishes it here. Installed apps check this repository's latest release for updates.
+# Needs one secret here: IMAGE_APP_SOURCE_TOKEN, a fine-grained token with read-only "Contents"
+# access to mfriesl/image-app (used only to check out the source).
+name: Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: release
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: macos-latest, target: --mac }
+          - { os: windows-latest, target: --win }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mfriesl/image-app
+          ref: main
+          token: ${{ secrets.IMAGE_APP_SOURCE_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run build
+      - run: npx electron-builder ${{ matrix.target }} --publish never
+        working-directory: desktop
+      - name: Test the Mac app
+        if: runner.os == 'macOS'
+        run: node test/app.test.mjs "desktop/dist/mac-arm64/Image App.app/Contents/MacOS/Image App"
+      - name: Install and test the Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath (Get-ChildItem desktop/dist/*-windows-setup.exe).FullName -ArgumentList '/S'
+          node test/app.test.mjs "$env:LOCALAPPDATA/Programs/image-app/Image App.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: files-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            desktop/dist/*.zip
+            desktop/dist/*.exe
+            desktop/dist/*.blockmap
+            desktop/dist/latest*.yml
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: files-*, merge-multiple: true, path: files }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v="$(sed -n 's/^version: //p' files/latest.yml)"
+          test -n "$v" && test "$v" = "$(sed -n 's/^version: //p' files/latest-mac.yml)"
+          printf '%s\n' "**Windows:** ImageApp-$v-windows-setup.exe" "**Mac with Apple Silicon (M1 or newer):** ImageApp-$v-mac-arm64.zip" "**Mac with Intel:** ImageApp-$v-mac-x64.zip" "" "How to install: see the [README](https://github.com/$GH_REPO#readme). Installed apps update themselves." > notes.md
+          gh release create "v$v" --title "Image App $v" --notes-file notes.md files/*
