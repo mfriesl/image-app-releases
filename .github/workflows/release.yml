@@ -37,7 +37,10 @@ jobs:
         working-directory: desktop
       - name: Test the Mac app
         if: runner.os == 'macOS'
-        run: node test/app.test.mjs "desktop/dist/mac-arm64/Image App.app/Contents/MacOS/Image App"
+        run: |
+          node test/updater.test.mjs
+          for d in mac-arm64 mac; do codesign --verify --deep --strict "desktop/dist/$d/Image App.app"; done
+          node test/app.test.mjs "desktop/dist/mac-arm64/Image App.app/Contents/MacOS/Image App"
       - name: Install and test the Windows app
         if: runner.os == 'Windows'
         shell: pwsh
@@ -45,6 +48,11 @@ jobs:
           Start-Process -Wait -FilePath (Get-ChildItem desktop/dist/*-windows-setup.exe).FullName -ArgumentList '/S'
           node test/app.test.mjs "$env:LOCALAPPDATA/Programs/image-app/Image App.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build a newer version and update to it
+        shell: bash
+        run: |
+          (cd desktop && npx electron-builder ${{ matrix.target }} --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next)
+          node test/update.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: files-${{ runner.os }}
