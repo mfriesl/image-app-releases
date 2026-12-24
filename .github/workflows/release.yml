@@ -6,8 +6,11 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      ref:
+        description: Branch, tag or commit of mfriesl/image-app to build
+        default: main
       mac:
-        description: Which GitHub Mac to build on (the Intel ones help when Apple Silicon ones are all busy)
+        description: Which GitHub Mac to build on. Intel ones are less busy but can't draw images, so only use one when image-app's own Build run passed on a Mac for this code.
         type: choice
         options: [macos-latest, macos-15-intel]
         default: macos-latest
@@ -23,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: mfriesl/image-app
-          ref: main
+          ref: ${{ inputs.ref }}
           token: ${{ secrets.IMAGE_APP_SOURCE_TOKEN }}
           persist-credentials: false
       - id: version
@@ -54,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: mfriesl/image-app
-          ref: main
+          ref: ${{ inputs.ref }}
           token: ${{ secrets.IMAGE_APP_SOURCE_TOKEN }}
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -70,8 +73,11 @@ jobs:
         run: |
           node test/updater.test.mjs
           for d in mac-arm64 mac; do codesign --verify --deep --strict "desktop/dist/$d/Image App.app"; done
-          if [ "$(uname -m)" = arm64 ]; then dir=mac-arm64; else dir=mac; fi
-          node test/app.test.mjs "desktop/dist/$dir/Image App.app/Contents/MacOS/Image App"
+          if [ "$(uname -m)" = arm64 ]; then
+            node test/app.test.mjs "desktop/dist/mac-arm64/Image App.app/Contents/MacOS/Image App"
+          else
+            echo "::warning::GitHub's Intel Macs have no graphics, so image drawing is only tested by image-app's Build run."
+          fi
       - name: Install and test the Windows app
         if: runner.os == 'Windows'
         shell: pwsh
