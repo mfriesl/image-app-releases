@@ -1,4 +1,4 @@
-# Builds Image App from the private mfriesl/image-app repository, tests it on a Mac and a Windows PC,
+# Builds Last Look from the private mfriesl/image-app repository, tests it on a Mac and a Windows PC,
 # and publishes it here. Installed apps check this repository's latest release for updates.
 # Needs one secret here: IMAGE_APP_SOURCE_TOKEN, a fine-grained token with read-only "Contents"
 # access to mfriesl/image-app (used only to check out the source).
@@ -72,9 +72,10 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           node test/updater.test.mjs
-          for d in mac-arm64 mac; do codesign --verify --deep --strict "desktop/dist/$d/Image App.app"; done
+          node test/project.test.mjs
+          for d in mac-arm64 mac; do codesign --verify --deep --strict "desktop/dist/$d/Last Look.app"; done
           if [ "$(uname -m)" = arm64 ]; then
-            node test/app.test.mjs "desktop/dist/mac-arm64/Image App.app/Contents/MacOS/Image App"
+            node test/app.test.mjs "desktop/dist/mac-arm64/Last Look.app/Contents/MacOS/Last Look"
           else
             echo "::warning::GitHub's Intel Macs have no graphics, so image drawing is only tested by image-app's Build run."
           fi
@@ -83,13 +84,15 @@ jobs:
         shell: pwsh
         run: |
           Start-Process -Wait -FilePath (Get-ChildItem desktop/dist/*-windows-setup.exe).FullName -ArgumentList '/S'
-          node test/app.test.mjs "$env:LOCALAPPDATA/Programs/image-app/Image App.exe"
+          node test/app.test.mjs "$env:LOCALAPPDATA/Programs/image-app/Last Look.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build a newer version and update to it
         shell: bash
         run: |
           (cd desktop && npx electron-builder ${{ matrix.target }} --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next)
           node test/update.test.mjs
+      - name: Update to this version from the one people have now
+        run: node test/update.test.mjs published
       - uses: actions/upload-artifact@v4
         with:
           name: files-${{ runner.os }}
@@ -113,5 +116,5 @@ jobs:
         run: |
           v="$(sed -n 's/^version: //p' files/latest.yml)"
           test -n "$v" && test "$v" = "$(sed -n 's/^version: //p' files/latest-mac.yml)"
-          printf '%s\n' "**Windows:** ImageApp-$v-windows-setup.exe" "**Mac with Apple Silicon (M1 or newer):** ImageApp-$v-mac-arm64.zip" "**Mac with Intel:** ImageApp-$v-mac-x64.zip" "" "How to install: see the [README](https://github.com/$GH_REPO#readme). Installed apps update themselves." > notes.md
-          gh release create "v$v" --title "Image App $v" --notes-file notes.md files/*
+          printf '%s\n' "**Windows:** LastLook-$v-windows-setup.exe" "**Mac with Apple Silicon (M1 or newer):** LastLook-$v-mac-arm64.zip" "**Mac with Intel:** LastLook-$v-mac-x64.zip" "" "How to install: see the [README](https://github.com/$GH_REPO#readme). Installed apps update themselves." > notes.md
+          gh release create "v$v" --title "Last Look $v" --notes-file notes.md files/*
